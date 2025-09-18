@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+  <meta name="theme-color" content="#6366f1" />
+  <link rel="manifest" href="manifest.webmanifest" />
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Seizure Tracker</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Inter Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    :root { color-scheme: light; }
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      background: radial-gradient(1200px 800px at 20% 10%, #eef2ff 0%, transparent 60%),
+                  radial-gradient(1200px 800px at 80% 0%, #e0f7ff 0%, transparent 60%),
+                  linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+    }
+    input[type="radio"] + span { transition: all 0.18s ease-in-out; }
+    input[type="radio"]:checked + span { transform: scale(1.08); box-shadow: 0 8px 18px rgba(0,0,0,0.12); }
+    .glass {
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.6);
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255,255,255,0.6);
+    }
+    ::-webkit-scrollbar { height: 10px; width: 10px; }
+    ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #818cf8, #38bdf8); border-radius: 9999px; }
+    ::-webkit-scrollbar-track { background: #e5e7eb; border-radius: 9999px; }
+  </style>
+</head>
+
+<body class="min-h-screen flex flex-col items-center p-6 sm:p-8">
+
+  <!-- Header -->
+  <header class="w-full max-w-4xl mb-6">
+    <div class="flex items-center justify-between">
+      <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight bg-clip-text text-transparent
+                 bg-gradient-to-r from-indigo-700 via-violet-600 to-sky-600">
+        Seizure Tracker
+      </h1>
+      <div class="hidden sm:flex items-center gap-2 text-slate-500">
+        <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_12px_2px_rgba(16,185,129,.6)]"></span>
+        <span class="text-sm">Local storage active</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Card -->
+  <main class="w-full max-w-4xl glass rounded-2xl p-5 sm:p-7">
+
+    <!-- Segmented Navigation + Export -->
+    <div class="w-full mb-6 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+      <nav class="flex-1">
+        <div class="relative grid grid-cols-5 rounded-xl p-1 bg-slate-100 border border-slate-200 shadow-inner overflow-hidden">
+          <button id="input-view-btn"
+            class="nav-btn px-3 py-2.5 text-sm sm:text-base font-semibold rounded-lg transition
+                   data-[active=true]:text-white data-[active=true]:shadow
+                   data-[active=true]:bg-gradient-to-r data-[active=true]:from-indigo-600 data-[active=true]:to-sky-500
+                   hover:bg-white/70"
+            data-active="true" aria-label="Log Seizure">Log</button>
+
+          <button id="day-history-btn"
+            class="nav-btn px-3 py-2.5 text-sm sm:text-base font-semibold rounded-lg transition hover:bg-white/70"
+            aria-label="Daily History">Daily</button>
+
+          <button id="week-history-btn"
+            class="nav-btn px-3 py-2.5 text-sm sm:text-base font-semibold rounded-lg transition hover:bg-white/70"
+            aria-label="Weekly History">Weekly</button>
+
+          <button id="month-history-btn"
+            class="nav-btn px-3 py-2.5 text-sm sm:text-base font-semibold rounded-lg transition hover:bg-white/70"
+            aria-label="Monthly History">Monthly</button>
+
+          <button id="all-history-btn"
+            class="nav-btn px-3 py-2.5 text-sm sm:text-base font-semibold rounded-lg transition hover:bg-white/70"
+            aria-label="All Time History">All Time</button>
+        </div>
+      </nav>
+
+      <div class="flex gap-2 justify-end">
+        <button id="export-csv-btn"
+          class="px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-gradient-to-r from-emerald-600 to-teal-500
+                 shadow hover:from-emerald-700 hover:to-teal-600 transition disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Export current view to CSV">
+          Export CSV
+        </button>
+      </div>
+    </div>
+
+    <!-- App Content -->
+    <section id="app-content">
+      <div class="text-center text-lg text-slate-600">Loading application...</div>
+    </section>
+  </main>
+
+  <footer class="w-full max-w-4xl text-center text-xs sm:text-sm text-slate-400 mt-6">
+    Your data stays in your browser (localStorage). AI is optional—key is embedded client-side for personal use.
+  </footer>
+
+  <script>
+    // ---------------- State ----------------
+    let seizures = [];
+    let currentView = 'input'; // 'input' | 'day' | 'week' | 'month' | 'all'
+
+    const LOCAL_STORAGE_KEY = 'seizureTrackerData';
+
+    // ---------------- Persistence ----------------
+    const loadSeizures = () => {
+      try {
+        const storedData = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (!storedData) { seizures = []; return; }
+        const parsedData = JSON.parse(storedData);
+        if (Array.isArray(parsedData)) {
+          seizures = parsedData.map(s => ({
+            ...s,
+            timestamp: s.timestamp ? new Date(s.timestamp) : null
+          })).filter(s => s.timestamp instanceof Date && !isNaN(s.timestamp));
+          seizures.sort((a, b) => b.timestamp - a.timestamp);
+        } else {
+          seizures = [];
+        }
+      } catch (e) {
+        console.error("Error loading data from localStorage:", e);
+        seizures = [];
+      }
+    };
+
+    const saveSeizures = () => {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(seizures));
+      } catch (e) {
+        console.error("Error saving data to localStorage:", e);
+        showMessage("Failed to save data. Browser storage might be full or blocked.", "error");
+      }
+    };
+
+    // ---------------- UI Helpers ----------------
+    const showMessage = (msg, type) => {
+      let messageDiv = document.getElementById('app-message');
+      if (!messageDiv) {
+        messageDiv = document.createElement('div');
+        messageDiv.id = 'app-message';
+        messageDiv.className = 'p-3 rounded-lg text-center text-white mb-4 shadow';
+        document.getElementById('app-content').prepend(messageDiv);
+      }
+      messageDiv.textContent = msg;
+      messageDiv.className = `p-3 rounded-lg text-center text-white mb-4 shadow
+        ${type === 'success'
+          ? 'bg-emerald-500 shadow-[0_8px_24px_rgba(16,185,129,.35)]'
+          : 'bg-rose-500 shadow-[0_8px_24px_rgba(244,63,94,.35)]'}`;
+      messageDiv.style.display = 'block';
+      clearTimeout(messageDiv._hide);
+      messageDiv._hide = setTimeout(() => {
+        messageDiv.style.display = 'none';
+        messageDiv.textContent = '';
+      }, 2600);
+    };
+
+    const getRatingText = (rating) => {
+      switch (rating) {
+        case 1: return 'Severe';
+        case 2: return 'Moderate';
+        case 3: return 'Mild';
+        default: return 'N/A';
+      }
+    };
+
+    const getRatingColor = (rating) => {
+      switch (rating) {
+        case 1: return 'bg-rose-500';
+        case 2: return 'bg-amber-500';
+        case 3: return 'bg-emerald-500';
+        default: return 'bg-slate-400';
+      }
+    };
+
+    const getSeizureTypeColor = (type) =>
+      (type === 'Epilepsy' ? 'text-purple-700' : 'text-sky-700');
+
+    const getRatingTextForLLM = (rating) => {
+      switch (rating) {
+        case 1: return 'severe';
+        case 2: return 'moderate';
+        case 3: return 'mild';
+        default: return '';
+      }
+    };
+
+    // ---------------- LLM (Gemini) ----------------
+    const callGeminiAPI = async (prompt, setLoading, setResponse) => {
+      setLoading(true);
+      setResponse('');
+      try {
+        // >>> Inserted per your request (client-side exposure) <<<
+        const apiKey = "AIzaSyBNb0s_vMjuISU1yOQtbufZn_7_Ha85MnU";
+
+        if (!apiKey) {
+          setResponse("Gemini API Key is missing.");
+          setLoading(false);
+          return;
+        }
+
+        const payload = { contents: [{ role: "user", parts: [{ text: prompt }]}] };
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+
+        const response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+
+        if (result?.candidates?.[0]?.content?.parts?.[0]?.text) {
+          setResponse(result.candidates[0].content.parts[0].text);
+        } else {
+          setResponse("Could not generate a response. Please try again.");
+          console.error("Unexpected LLM response structure:", result);
+        }
+      } catch (error) {
+        setResponse("Error connecting to the AI. Please check your network and API key.");
+        console.error("Error calling Gemini API:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    // ---------------- CSV Export ----------------
+    const toCSV = (rows) => {
+      const header = ['id','type','rating','rating_text','timestamp_iso','timestamp_local'];
+      const esc = (v) => {
+        if (v == null) return '';
+        const s = String(v);
+        if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+        return s;
+      };
+      const lines = [header.join(',')];
+      rows.forEach(r => {
+        const iso = r.timestamp ? new Date(r.timestamp).toISOString() : '';
+        const local = r.timestamp ? new Date(r.timestamp).toLocaleString() : '';
+        lines.push([
+          esc(r.id),
+          esc(r.type),
+          esc(r.rating),
+          esc(getRatingText(r.rating)),
+          esc(iso),
+          esc(local)
+        ].join(','));
+      });
+      return lines.join('\n');
+    };
+
+    const downloadCSV = (filename, rows) => {
+      const csv = toCSV(rows);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    };
+
+    // ---------------- Views ----------------
+    const renderSeizureInputForm = () => {
+      const appContent = document.getElementById('app-content');
+      appContent.innerHTML = `
+        <div id="app-message" class="p-3 rounded-lg text-center text-white mb-4 hidden"></div>
+
+        <!-- Epilepsy -->
+        <section class="mb-6 rounded-2xl border border-purple-200 bg-gradient-to-br from-purple-50 to-indigo-50 p-6 shadow-sm">
+          <h2 class="text-2xl font-bold text-purple-800 mb-4 flex items-center gap-2">
+            <span class="inline-flex h-2.5 w-2.5 rounded-full bg-purple-500"></span>
+            Epilepsy Seizure
+          </h2>
+
+          <div class="flex justify-center gap-5 mb-6">
+            ${[1,2,3].map(val => `
+              <label class="flex flex-col items-center cursor-pointer select-none">
+                <input type="radio" name="epilepsyRating" value="${val}" class="hidden" />
+                <span class="w-16 h-16 flex items-center justify-center text-xl font-extrabold rounded-full border-4 bg-white text-purple-600 border-purple-300 hover:bg-purple-50">
+                  ${val}
+                </span>
+                <span class="mt-2 text-sm text-slate-600">${getRatingText(val)}</span>
+              </label>
+            `).join('')}
+          </div>
+
+          <button id="log-epilepsy-btn"
+            class="w-full py-3 px-6 rounded-lg text-base font-semibold text-white
+                   bg-gradient-to-r from-purple-700 to-indigo-600 shadow
+                   hover:from-purple-800 hover:to-indigo-700 transition mb-4">
+            Log Epilepsy Seizure
+          </button>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <button id="epilepsy-insight-btn" disabled
+              class="flex-1 py-2.5 px-4 rounded-lg text-sm font-semibold text-white
+                     bg-purple-500/70 shadow disabled:opacity-50 disabled:cursor-not-allowed
+                     hover:bg-purple-600 transition">
+              Get Post-Seizure Insight ✨
+            </button>
+            <button id="epilepsy-journal-btn" disabled
+              class="flex-1 py-2.5 px-4 rounded-lg text-sm font-semibold text-white
+                     bg-purple-500/70 shadow disabled:opacity-50 disabled:cursor-not-allowed
+                     hover:bg-purple-600 transition">
+              Generate Journal Prompt ✨
+            </button>
+          </div>
+        </section>
+
+        <!-- PNES -->
+        <section class="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50 to-cyan-50 p-6 shadow-sm">
+          <h2 class="text-2xl font-bold text-sky-800 mb-4 flex items-center gap-2">
+            <span class="inline-flex h-2.5 w-2.5 rounded-full bg-sky-500"></span>
+            PNES Seizure
+          </h2>
+
+        <div class="flex justify-center gap-5 mb-6">
+          ${[1,2,3].map(val => `
+            <label class="flex flex-col items-center cursor-pointer select-none">
+              <input type="radio" name="pnesRating" value="${val}" class="hidden" />
+              <span class="w-16 h-16 flex items-center justify-center text-xl font-extrabold rounded-full border-4 bg-white text-sky-600 border-sky-300 hover:bg-sky-50">
+                ${val}
+              </span>
+              <span class="mt-2 text-sm text-slate-600">${getRatingText(val)}</span>
+            </label>
+          `).join('')}
+        </div>
+
+          <button id="log-pnes-btn"
+            class="w-full py-3 px-6 rounded-lg text-base font-semibold text-white
+                   bg-gradient-to-r from-sky-700 to-cyan-600 shadow
+                   hover:from-sky-800 hover:to-cyan-700 transition mb-4">
+            Log PNES Seizure
+          </button>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <button id="pnes-insight-btn" disabled
+              class="flex-1 py-2.5 px-4 rounded-lg text-sm font-semibold text-white
+                     bg-sky-500/70 shadow disabled:opacity-50 disabled:cursor-not-allowed
+                     hover:bg-sky-600 transition">
+              Get Post-Seizure Insight ✨
+            </button>
+            <button id="pnes-journal-btn" disabled
+              class="flex-1 py-2.5 px-4 rounded-lg text-sm font-semibold text-white
+                     bg-sky-500/70 shadow disabled:opacity-50 disabled:cursor-not-allowed
+                     hover:bg-sky-600 transition">
+              Generate Journal Prompt ✨
+            </button>
+          </div>
+        </section>
+
+        <div id="llm-loading" class="text-center text-indigo-600 text-base mt-5 hidden">
+          Generating insights...
+        </div>
+
+        <div id="llm-response-container"
+             class="hidden bg-indigo-50 border border-indigo-200 p-4 rounded-xl mt-4 shadow-sm">
+          <h3 class="text-lg font-bold text-indigo-800 mb-2">AI Response</h3>
+          <p id="llm-response" class="text-slate-800"></p>
+          <p class="text-xs text-slate-500 mt-3">
+            <span class="font-semibold">Disclaimer:</span>
+            This information is generated by AI and is not medical advice. Always consult a healthcare professional.
+          </p>
+        </div>
+      `;
+
+      // Wire up epilepsy radios
+      const epilepsyRadios = document.querySelectorAll('input[name="epilepsyRating"]');
+      epilepsyRadios.forEach(radio => {
+        radio.addEventListener('change', (e) => {
+          epilepsyRadios.forEach(r => r.nextElementSibling.classList.remove('bg-purple-600','text-white','border-purple-800','shadow-lg','scale-110'));
+          e.target.nextElementSibling.classList.add('bg-purple-600','text-white','border-purple-800','shadow-lg','scale-110');
+          document.getElementById('epilepsy-insight-btn').disabled = false;
+          document.getElementById('epilepsy-journal-btn').disabled = false;
+        });
+      });
+
+      document.getElementById('log-epilepsy-btn').addEventListener('click', () => {
+        const selected = document.querySelector('input[name="epilepsyRating"]:checked');
+        logSeizure('Epilepsy', selected ? selected.value : null);
+        if (selected) {
+          selected.checked = false;
+          selected.nextElementSibling.classList.remove('bg-purple-600','text-white','border-purple-800','shadow-lg','scale-110');
+        }
+        document.getElementById('epilepsy-insight-btn').disabled = true;
+        document.getElementById('epilepsy-journal-btn').disabled = true;
+        document.getElementById('llm-response-container').classList.add('hidden');
+        document.getElementById('llm-response').textContent = '';
+      });
+
+      document.getElementById('epilepsy-insight-btn').addEventListener('click', async () => {
+        const selected = document.querySelector('input[name="epilepsyRating"]:checked');
+        if (!selected) return showMessage('Please select a rating for Epilepsy seizure before getting insights.', 'error');
+        const severityText = getRatingTextForLLM(parseInt(selected.value));
+        const prompt = `Based on an Epilepsy seizure with ${severityText} severity, provide a very brief, general, and reassuring summary of potential immediate post-seizure feelings or common experiences. Do not provide medical advice. Keep it under 50 words.`;
+        await callGeminiAPI(
+          prompt,
+          (isLoading) => document.getElementById('llm-loading').classList.toggle('hidden', !isLoading),
+          (response) => {
+            document.getElementById('llm-response').textContent = response;
+            document.getElementById('llm-response-container').classList.remove('hidden');
+          }
+        );
+      });
+
+      document.getElementById('epilepsy-journal-btn').addEventListener('click', async () => {
+        const selected = document.querySelector('input[name="epilepsyRating"]:checked');
+        if (!selected) return showMessage('Please select a rating for Epilepsy seizure before generating a journal prompt.', 'error');
+        const severityText = getRatingTextForLLM(parseInt(selected.value));
+        const prompt = `Generate a short, open-ended journaling prompt for someone who just experienced an Epilepsy seizure with ${severityText} severity. Encourage reflection on experience, feelings, or potential triggers. No medical advice. Under 40 words.`;
+        await callGeminiAPI(
+          prompt,
+          (isLoading) => document.getElementById('llm-loading').classList.toggle('hidden', !isLoading),
+          (response) => {
+            document.getElementById('llm-response').textContent = response;
+            document.getElementById('llm-response-container').classList.remove('hidden');
+          }
+        );
+      });
+
+      // PNES radios
+      const pnesRadios = document.querySelectorAll('input[name="pnesRating"]');
+      pnesRadios.forEach(radio => {
+        radio.addEventListener('change', (e) => {
+          pnesRadios.forEach(r => r.nextElementSibling.classList.remove('bg-sky-600','text-white','border-sky-800','shadow-lg','scale-110'));
+          e.target.nextElementSibling.classList.add('bg-sky-600','text-white','border-sky-800','shadow-lg','scale-110');
+          document.getElementById('pnes-insight-btn').disabled = false;
+          document.getElementById('pnes-journal-btn').disabled = false;
+        });
+      });
+
+      document.getElementById('log-pnes-btn').addEventListener('click', () => {
+        const selected = document.querySelector('input[name="pnesRating"]:checked');
+        logSeizure('PNES', selected ? selected.value : null);
+        if (selected) {
+          selected.checked = false;
+          selected.nextElementSibling.classList.remove('bg-sky-600','text-white','border-sky-800','shadow-lg','scale-110');
+        }
+        document.getElementById('pnes-insight-btn').disabled = true;
+        document.getElementById('pnes-journal-btn').disabled = true;
+        document.getElementById('llm-response-container').classList.add('hidden');
+        document.getElementById('llm-response').textContent = '';
+      });
+
+      document.getElementById('pnes-insight-btn').addEventListener('click', async () => {
+        const selected = document.querySelector('input[name="pnesRating"]:checked');
+        if (!selected) return showMessage('Please select a rating for PNES seizure before getting insights.', 'error');
+        const severityText = getRatingTextForLLM(parseInt(selected.value));
+        const prompt = `Based on a PNES seizure with ${severityText} severity, provide a very brief, general, and reassuring summary of potential immediate post-seizure feelings or common experiences. Do not provide medical advice. Keep it under 50 words.`;
+        await callGeminiAPI(
+          prompt,
+          (isLoading) => document.getElementById('llm-loading').classList.toggle('hidden', !isLoading),
+          (response) => {
+            document.getElementById('llm-response').textContent = response;
+            document.getElementById('llm-response-container').classList.remove('hidden');
+          }
+        );
+      });
+
+      document.getElementById('pnes-journal-btn').addEventListener('click', async () => {
+        const selected = document.querySelector('input[name="pnesRating"]:checked');
+        if (!selected) return showMessage('Please select a rating for PNES seizure before generating a journal prompt.', 'error');
+        const severityText = getRatingTextForLLM(parseInt(selected.value));
+        const prompt = `Generate a short, open-ended journaling prompt for someone who just experienced a PNES seizure with ${severityText} severity. Encourage reflection on experience, feelings, or potential triggers. No medical advice. Under 40 words.`;
+        await callGeminiAPI(
+          prompt,
+          (isLoading) => document.getElementById('llm-loading').classList.toggle('hidden', !isLoading),
+          (response) => {
+            document.getElementById('llm-response').textContent = response;
+            document.getElementById('llm-response-container').classList.remove('hidden');
+          }
+        );
+      });
+    };
+
+    const getStartDateForView = (viewType) => {
+      const now = new Date();
+      switch (viewType) {
+        case 'day':
+          return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        case 'week': {
+          // ISO week start: Monday
+          const dow = (now.getDay() + 6) % 7; // Monday=0 ... Sunday=6
+          return new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow);
+        }
+        case 'month':
+          return new Date(now.getFullYear(), now.getMonth(), 1);
+        case 'all':
+          return new Date(0);
+        default:
+          return new Date(0);
+      }
+    };
+
+    const filterSeizuresForView = (viewType) => {
+      if (viewType === 'all') return [...seizures];
+      const startDate = getStartDateForView(viewType);
+      return seizures.filter(s => s.timestamp && s.timestamp >= startDate);
+    };
+
+    const renderSeizureHistory = (viewType) => {
+      const appContent = document.getElementById('app-content');
+      appContent.innerHTML = `
+        <div class="flex items-center justify-between gap-3">
+          <div class="text-sm text-slate-600">
+            Showing: <span class="font-semibold capitalize">${viewType === 'all' ? 'All Time' : viewType}</span>
+          </div>
+          <div class="text-xs text-slate-400">Tip: Use "Export CSV" to download this view.</div>
+        </div>
+
+        <div class="text-center text-slate-600" id="history-loading" style="display:none;"></div>
+        <div class="text-center text-rose-500" id="history-error" style="display:none;"></div>
+        <div class="text-center text-slate-500 mt-2" id="no-seizures-message" style="display:none;">No seizures logged for this period.</div>
+        <div id="seizures-list" class="mt-4 grid gap-3 sm:gap-4"></div>
+      `;
+
+      const noSeizuresMessage = document.getElementById('no-seizures-message');
+      const seizuresList = document.getElementById('seizures-list');
+
+      const filtered = filterSeizuresForView(viewType);
+
+      seizuresList.innerHTML = '';
+      if (filtered.length === 0) {
+        noSeizuresMessage.style.display = 'block';
+        return;
+      }
+
+      filtered.forEach(seizure => {
+        const wrap = document.createElement('div');
+        wrap.className = 'rounded-xl border border-slate-200 bg-white/80 p-4 shadow-sm flex items-center justify-between';
+        wrap.innerHTML = `
+          <div>
+            <p class="text-lg font-semibold ${getSeizureTypeColor(seizure.type)}">
+              ${seizure.type} Seizure
+            </p>
+            <p class="text-sm text-slate-600">
+              ${seizure.timestamp ? seizure.timestamp.toLocaleString() : 'Date N/A'}
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-slate-600 text-sm">Severity</span>
+            <span class="px-3 py-1 rounded-full text-white font-bold ${getRatingColor(seizure.rating)}">
+              ${getRatingText(seizure.rating)} (${seizure.rating})
+            </span>
+          </div>
+        `;
+        seizuresList.appendChild(wrap);
+      });
+    };
+
+    // ---------------- Navigation ----------------
+    const setupNavigation = () => {
+      const buttons = [
+        { id: 'input-view-btn', view: 'input', renderer: renderSeizureInputForm },
+        { id: 'day-history-btn', view: 'day', renderer: () => renderSeizureHistory('day') },
+        { id: 'week-history-btn', view: 'week', renderer: () => renderSeizureHistory('week') },
+        { id: 'month-history-btn', view: 'month', renderer: () => renderSeizureHistory('month') },
+        { id: 'all-history-btn', view: 'all', renderer: () => renderSeizureHistory('all') },
+      ];
+
+      const setActive = (view) => {
+        buttons.forEach(({ id, view: v }) => {
+          const btn = document.getElementById(id);
+          const active = v === view;
+          btn.dataset.active = active ? "true" : "false";
+          if (active) {
+            btn.classList.add('text-white','shadow','bg-gradient-to-r','from-indigo-600','to-sky-500');
+          } else {
+            btn.classList.remove('text-white','shadow','bg-gradient-to-r','from-indigo-600','to-sky-500');
+          }
+        });
+      };
+
+      buttons.forEach(({ id, view, renderer }) => {
+        const btn = document.getElementById(id);
+        btn.addEventListener('click', () => {
+          currentView = view;
+          setActive(view);
+          renderer();
+          // Enable export button on any view (it will export filtered set)
+          document.getElementById('export-csv-btn').disabled = false;
+        });
+      });
+
+      // Export CSV click
+      document.getElementById('export-csv-btn').addEventListener('click', () => {
+        // Determine which data to export based on current view
+        const rows = currentView === 'input'
+          ? [...seizures] // On input tab, export ALL data (clearer UX)
+          : filterSeizuresForView(currentView);
+
+        if (!rows.length) {
+          showMessage('No data to export for this view.', 'error');
+          return;
+        }
+        const suffix =
+          currentView === 'input' ? 'all' :
+          currentView === 'all' ? 'all' : currentView;
+        downloadCSV(`seizures_${suffix}.csv`, rows);
+        showMessage('CSV exported.', 'success');
+      });
+
+      // initialise active style correctly on load
+      setActive(currentView);
+      // Disable export until something is rendered (we’ll enable after first render)
+      document.getElementById('export-csv-btn').disabled = false; // allow export immediately (exports ALL on input)
+    };
+
+    // ---------------- Actions ----------------
+    const logSeizure = (type, rating) => {
+      if (!rating) {
+        showMessage(`Please select a rating for ${type} seizure.`, 'error');
+        return;
+      }
+      const newSeizure = {
+        id: Date.now(),
+        type,
+        rating: parseInt(rating, 10),
+        timestamp: new Date(),
+      };
+      seizures.push(newSeizure);
+      seizures.sort((a, b) => b.timestamp - a.timestamp);
+      saveSeizures();
+      showMessage(`${type} seizure logged successfully!`, 'success');
+    };
+
+    // ---------------- Boot ----------------
+    window.onload = () => {
+      loadSeizures();
+      setupNavigation();
+      // initial view
+      if (currentView === 'input') {
+        renderSeizureInputForm();
+      } else {
+        renderSeizureHistory(currentView);
+      }
+    };
+  </script>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(console.error);
+      });
+    }
+  </script>
+
+</body>
+</html>
